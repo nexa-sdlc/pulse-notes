@@ -1,20 +1,15 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { MemoryNoteStore } from '../src/store.js';
 
 let app: FastifyInstance;
-let dir: string;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'pulse-'));
-  app = await buildApp({ dataDir: dir, commit: 'abc123' });
+  app = await buildApp({ store: new MemoryNoteStore(), commit: 'abc123' });
 });
 afterEach(async () => {
   await app.close();
-  await rm(dir, { recursive: true, force: true });
 });
 
 const create = async (title = 'Write tests') => {
