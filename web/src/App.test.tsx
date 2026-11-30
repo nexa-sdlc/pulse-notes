@@ -80,3 +80,24 @@ it('edits a note', async () => {
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Buy oat milk')).toBeInTheDocument();
 });
+
+it('cancels an edit without saving', async () => {
+  db = [note()];
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(await screen.findByRole('button', { name: 'Edit "Buy milk"' }));
+  await user.type(screen.getAllByLabelText('Title')[1]!, ' and eggs');
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByText('Buy milk')).toBeInTheDocument();
+  expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+});
+
+it('disables Add note until a title is typed', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findByText(/No notes yet/);
+  const add = screen.getByRole('button', { name: 'Add note' });
+  expect(add).toBeDisabled();
+  await user.type(screen.getByLabelText('Title'), '   ');
+  expect(add).toBeDisabled();
+});

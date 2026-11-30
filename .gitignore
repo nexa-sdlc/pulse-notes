@@ -4,3 +4,5 @@ data
 .env
 *.tsbuildinfo
 test-results
+reports
+playwright-report

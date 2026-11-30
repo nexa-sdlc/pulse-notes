@@ -10,12 +10,13 @@
   "scripts": {
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r build",
-    "test": "pnpm -r test",
+    "test": "vitest run --reporter=default --reporter=junit --outputFile.junit=reports/unit.xml",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
     "check": "bash scripts/check.sh",
     "smoke": "node e2e/smoke.mjs",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "test:integration": "vitest run --config api/vitest.integration.config.ts --reporter=default --reporter=junit --outputFile.junit=reports/integration.xml"
   },
   "devDependencies": {
     "@eslint/js": "9.39.1",
@@ -24,6 +25,7 @@
     "globals": "16.5.0",
     "playwright": "1.56.1",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.46.2"
+    "typescript-eslint": "8.46.2",
+    "vitest": "3.2.4"
   }
 }
