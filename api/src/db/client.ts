@@ -9,8 +9,12 @@ export type Db = NodePgDatabase<typeof schema>;
 /** The repo's `drizzle/` folder (from api/src or api/dist). The Docker image sets MIGRATIONS_DIR instead. */
 export const DEFAULT_MIGRATIONS_DIR = fileURLToPath(new URL('../../../drizzle', import.meta.url));
 
-export function createDb(connectionString: string): { db: Db; pool: pg.Pool } {
-  const pool = new pg.Pool({ connectionString, max: 10 });
+/** True when a database is configured: DATABASE_URL, or the libpq variables (PGHOST ...) that `pg` reads itself. */
+export const databaseConfigured = (env = process.env): boolean => Boolean(env.DATABASE_URL || env.PGHOST);
+
+/** `connectionString` undefined = libpq env (PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE). */
+export function createDb(connectionString: string | undefined = process.env.DATABASE_URL): { db: Db; pool: pg.Pool } {
+  const pool = new pg.Pool({ ...(connectionString ? { connectionString } : {}), max: 10 });
   return { db: drizzle(pool, { schema }), pool };
 }
 

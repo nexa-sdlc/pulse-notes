@@ -1,13 +1,12 @@
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { buildApp } from './app.js';
-import { createDb, runMigrations, waitForDb } from './db/client.js';
+import { createDb, databaseConfigured, runMigrations, waitForDb } from './db/client.js';
 import { importLegacyJson } from './import-json.js';
 import { PgNoteStore } from './pg-store.js';
 
-const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) {
-  console.error('DATABASE_URL is required, e.g. postgres://postgres:test@localhost:5432/pulse');
+if (!databaseConfigured()) {
+  console.error('Set DATABASE_URL (e.g. postgres://postgres:test@localhost:5432/pulse) or the libpq PGHOST/PGUSER/... variables');
   process.exit(1);
 }
 
@@ -15,7 +14,7 @@ const webDir = process.env.WEB_DIR ?? fileURLToPath(new URL('../../web/dist', im
 const dataDir = process.env.DATA_DIR ?? './data';
 const port = Number(process.env.PORT ?? 3000);
 
-const { db, pool } = createDb(databaseUrl);
+const { db, pool } = createDb();
 await waitForDb(pool, Number(process.env.DB_WAIT_MS ?? 60_000));
 await runMigrations(db);
 const imported = await importLegacyJson(db, dataDir);

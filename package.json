@@ -18,7 +18,8 @@
     "db:generate": "drizzle-kit generate",
     "test:integration": "vitest run --config api/vitest.integration.config.ts --reporter=default --reporter=junit --outputFile.junit=reports/integration.xml",
     "e2e": "playwright test",
-    "start:e2e": "pnpm build && pnpm --filter @pulse/api start"
+    "start:e2e": "pnpm build && pnpm --filter @pulse/api start",
+    "check:full": "bash scripts/check-full.sh"
   },
   "devDependencies": {
     "@eslint/js": "9.39.1",

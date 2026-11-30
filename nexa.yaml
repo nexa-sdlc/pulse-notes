@@ -1,31 +1,56 @@
-# nexa.yaml, drafted by Nexa from this repo's files (heuristics only; no AI was used).
-# Check every line marked "guess" or "custom". Nexa probes each capability before it relies on it.
+# nexa.yaml: what this repo can do and how Nexa runs it (spec: nexa docs/specs/nexa-yaml.md).
+# Written by hand from the Nexa onboarding draft (PR #3). Every capability below was run before it was declared.
 version: 1
 project: pulse
 repo:
-  role: fullstack                     # guess: see the draft notes for why
+  role: fullstack
   default_branch: main
 stack:
   languages: [typescript]
-  frameworks: [react, vite, fastify]
+  frameworks: [react, vite, fastify, drizzle, vitest, playwright]
   package_manager: pnpm
 
-setup:                              # run once per fresh task clone, before any capability
+setup: # once per fresh clone, before any capability
   - pnpm install --frozen-lockfile
 
-capabilities:
-  build: { mode: standard, command: pnpm run build }  # detected: the "build" script
-  lint: { mode: standard, command: pnpm run lint }  # detected: the "lint" script
-  typecheck: { mode: standard, command: pnpm run typecheck }  # detected: the "typecheck" script
-  unit:  # custom: the test runner is not vitest or jest, so JUnit output is not configured
-    mode: custom
-    command: pnpm run test
-  e2e: { mode: none }  # the Playwright smoke (e2e/smoke.mjs) needs the deployed app (BASE_URL): it runs after deploy, in deploy/smoke.sh
-  docs: { mode: none }  # A docs/ folder not detected; add it by hand
-  migrations: { mode: none }  # no migration tool detected
-  deploy:
-    mode: none                      # the project route decides deploys; set a repo-level override here if needed
+services: # sibling containers for integration and e2e; reached as <name>:<port>
+  postgres: { image: postgres:16-alpine, env: { POSTGRES_PASSWORD: test, POSTGRES_DB: pulse }, port: 5432 }
 
-agent_guide: NEXA.md                # conventions file agents read first (a stub is drafted next to this file)
-protected:                          # changes here always need human approval
+capabilities:
+  build: { mode: standard, command: pnpm run build }
+  lint: { mode: standard, command: pnpm run lint }
+  typecheck: { mode: standard, command: pnpm run typecheck }
+  unit: # api + web + deploy hook, no services
+    mode: standard
+    command: pnpm test
+    report: { format: junit, path: reports/unit.xml }
+  integration: # the API against a real Postgres (libpq env, so no password sits in a URL)
+    mode: standard
+    command: PGHOST=postgres PGUSER=postgres PGPASSWORD=test PGDATABASE=pulse pnpm test:integration
+    needs: [postgres]
+    report: { format: junit, path: reports/integration.xml }
+  e2e:
+    mode: standard
+    framework: playwright # pinned to the nexa-runner image's Playwright (1.65.0)
+    command: pnpm e2e
+    report: { format: junit, path: reports/e2e.xml }
+    app:
+      start: PGHOST=postgres PGUSER=postgres PGPASSWORD=test PGDATABASE=pulse DATA_DIR=/tmp/pulse-data pnpm start:e2e
+      url: http://localhost:3000
+      ready_path: /health
+    smoke_tag: "@smoke" # post-deploy sanity: playwright test --grep @smoke against environment_url (BASE_URL)
+  docs:
+    mode: standard
+    path: docs/
+    sync: advisory # switch to required once NX-342 ships (until then required blocks reviews with docs_impact_unknown)
+  migrations:
+    mode: standard
+    tool: drizzle
+    path: drizzle # SQL migrations from `pnpm db:generate`; applied by the API on start
+  deploy:
+    mode: none # the project route sets it: command ./deploy/nexa-deploy.sh (docs/adr-deploy-hook.md)
+
+agent_guide: NEXA.md
+protected: # changes here always need human approval
   - "**/.env*"
+  - "deploy/**" # what the host runs (deploy hook, Compose); migrations are gated by schema_migration
