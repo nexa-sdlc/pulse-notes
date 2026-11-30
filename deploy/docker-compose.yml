@@ -1,15 +1,35 @@
+# The local test bed. deploy/deploy.sh picks the project (-p, PULSE_PROJECT, default pulse-testbed) and the host port
+# (PULSE_PORT, default 5450). The Postgres password is local to this Compose network (no host port): not a secret.
 name: pulse-testbed
 services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: pulse
+      POSTGRES_DB: pulse
+    volumes:
+      - pulse-pg:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "pulse"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
   app:
     build:
-      context: ..
+      context: ${PULSE_BUILD_CONTEXT:-..} # deploy.sh: a worktree of the commit being deployed
       args:
         APP_COMMIT: ${APP_COMMIT:-dev}
-    image: pulse-testbed:${APP_COMMIT:-dev}
+    image: pulse-notes:${APP_COMMIT:-dev}
+    environment:
+      DATABASE_URL: postgres://postgres:pulse@db:5432/pulse
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
-      - "5450:3000"
+      - "${PULSE_PORT:-5450}:3000"
     volumes:
-      - pulse-data:/data
+      - pulse-data:/data # the old JSON store: imported into Postgres once, then kept as notes.json.imported
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
@@ -19,3 +39,4 @@ services:
       start_period: 5s
 volumes:
   pulse-data:
+  pulse-pg:
