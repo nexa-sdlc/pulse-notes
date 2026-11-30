@@ -5,8 +5,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     name: 'integration',
-    root: import.meta.dirname,
-    include: ['test/integration/**/*.int.test.ts'],
+    // root stays the repo root, so reports/integration.xml lands where nexa.yaml says
+    include: ['api/test/integration/**/*.int.test.ts'],
     fileParallelism: false,
     testTimeout: 20_000,
     hookTimeout: 90_000,
