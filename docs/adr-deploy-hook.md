@@ -24,7 +24,8 @@ Options considered:
    - **Bearer token** read from a file (`HOOK_TOKEN_FILE`, at least 32 characters). Nexa holds the same value as the
      project's **deploy secret**. Never in the repo, argv, environment of child processes or logs. Compared in constant time.
    - **Fixed actions only:** `POST /deploy` and `POST /rollback` with exactly `{"sha":"<40 lowercase hex>"}`. The SHA must
-     exist in the hook's clone (after a fixed `git fetch origin`). It then runs that clone's own
+     be **on `origin/main`** (`git merge-base --is-ancestor <sha> origin/main`, after a fetch of `main` only, never the
+     agents' `nexa/*` branches): an unmerged commit gets 409 `not_on_main`, an unknown one 404. It then runs that clone's own
      `deploy/deploy.sh --sha <sha>`. No commands, arguments, refs or paths come from the caller.
    - **One deploy at a time** (409 while busy); a 20-minute timeout.
    - **Every call is logged** as one JSON line: time, peer address, action, SHA, HTTP status, result, duration.

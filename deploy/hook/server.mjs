@@ -6,12 +6,13 @@
  * Rules (Conductor, 2026-11-30):
  * - listens on loopback / the Docker host gateway only, never 0.0.0.0 or ::;
  * - a bearer token from a file (HOOK_TOKEN_FILE), never in the repo, argv or logs;
- * - accepts only POST /deploy or POST /rollback with {"sha": "<40 hex>"} for a commit that exists in the clone; it runs
- *   the clone's own deploy/deploy.sh --sha <sha>, nothing else: no commands, arguments or paths from the caller;
+ * - accepts only POST /deploy or POST /rollback with {"sha": "<40 hex>"} for a commit that is on origin/main (reachable
+ *   from it, after a fetch of main only: never the agents' nexa/* branches, so an unmerged commit cannot be deployed);
+ *   it runs the clone's own deploy/deploy.sh --sha <sha>, nothing else: no commands, arguments or paths from the caller;
  * - one deploy at a time (409 while busy); every call is logged as one JSON line (HOOK_LOG), without the token.
  *
  * Env: HOOK_TOKEN_FILE (required), HOOK_REPO (the clone to deploy from, required), HOOK_HOST (127.0.0.1),
- *      HOOK_PORT (5451), HOOK_LOG (stderr when unset), HOOK_FETCH (1: `git fetch origin` before the sha check),
+ *      HOOK_PORT (5451), HOOK_LOG (stderr when unset), HOOK_FETCH (1: fetch origin's main before the sha check),
  *      HOOK_TIMEOUT_MS (1 200 000), PULSE_PROJECT / PULSE_PORT (passed to deploy.sh).
  * The response streams deploy.sh's output as text; the last line is `NEXA-DEPLOY-RESULT ok` or
  * `NEXA-DEPLOY-RESULT failed exit=<n>` (deploy/nexa-deploy.sh reads it).
@@ -27,6 +28,9 @@ export const SHA = /^[0-9a-f]{40}$/;
 const ACTIONS = new Set(['deploy', 'rollback']);
 const MAX_BODY = 1024;
 const FORBIDDEN_HOSTS = new Set(['0.0.0.0', '::', '', '*']);
+/** The only branch the hook deploys from. Fetching it alone keeps nexa/* (unmerged agent work) out of the check. */
+export const MAIN_REF = 'refs/remotes/origin/main';
+const FETCH_MAIN = ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/main:${MAIN_REF}`];
 
 const digest = (s) => createHash('sha256').update(s).digest();
 
@@ -48,9 +52,15 @@ const run = (cmd, args, opts) =>
 /** The real side effects; tests replace them. */
 export function realOps({ repo, fetch = true, timeoutMs = 20 * 60_000, env = {} }) {
   return {
-    async commitExists(sha) {
-      if (fetch) await run('git', ['-C', repo, 'fetch', '--quiet', 'origin'], { timeout: 60_000 });
-      return (await run('git', ['-C', repo, 'cat-file', '-e', `${sha}^{commit}`], {})) === 0;
+    /**
+     * 'ok' when the commit is on origin/main; 'unknown_commit' when the clone does not have it; 'not_on_main' otherwise.
+     * A failed fetch leaves origin/main as it was: that can only refuse a brand-new merge, never allow an unmerged commit.
+     */
+    async checkCommit(sha) {
+      if (fetch) await run('git', ['-C', repo, ...FETCH_MAIN], { timeout: 60_000 });
+      if ((await run('git', ['-C', repo, 'cat-file', '-e', `${sha}^{commit}`], {})) !== 0) return 'unknown_commit';
+      const onMain = await run('git', ['-C', repo, 'merge-base', '--is-ancestor', sha, MAIN_REF], {});
+      return onMain === 0 ? 'ok' : 'not_on_main';
     },
     deploy(sha, onData) {
       return new Promise((resolve) => {
@@ -71,7 +81,10 @@ export function realOps({ repo, fetch = true, timeoutMs = 20 * 60_000, env = {} 
   };
 }
 
-/** Builds the HTTP server. `ops` = { commitExists(sha), deploy(sha, onData) -> exit code }; `log(entry)`. */
+/**
+ * Builds the HTTP server. `ops` = { checkCommit(sha) -> 'ok' | 'unknown_commit' | 'not_on_main',
+ * deploy(sha, onData) -> exit code }; `log(entry)`.
+ */
 export function createHookServer({ token, ops, log }) {
   if (!token || token.length < 32) throw new Error('the hook token must be at least 32 characters');
   let busy = false;
@@ -115,7 +128,11 @@ export function createHookServer({ token, ops, log }) {
       if (busy) return reply(409, { error: 'busy' });
       busy = true;
       try {
-        if (!(await ops.commitExists(sha))) return reply(404, { error: 'unknown_commit' });
+        const check = await ops.checkCommit(sha);
+        if (check === 'unknown_commit') return reply(404, { error: 'unknown_commit' });
+        if (check !== 'ok') {
+          return reply(409, { error: 'not_on_main', detail: 'only commits reachable from origin/main can be deployed' });
+        }
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
         res.write(`${action} ${sha}\n`);
         const code = await ops.deploy(sha, (d) => res.write(d));
