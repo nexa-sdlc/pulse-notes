@@ -27,7 +27,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${PULSE_PORT:-5450}:3000"
+      - "127.0.0.1:${PULSE_PORT:-5450}:3000"
     volumes:
       - pulse-data:/data # the old JSON store: imported into Postgres once, then kept as notes.json.imported
     restart: unless-stopped

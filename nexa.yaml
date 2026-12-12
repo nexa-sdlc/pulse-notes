@@ -54,3 +54,5 @@ agent_guide: NEXA.md
 protected: # changes here always need human approval
   - "**/.env*"
   - "deploy/**" # what the host runs (deploy hook, Compose); migrations are gated by schema_migration
+  - "Dockerfile" # what is built and run in the deployed container
+  - ".dockerignore" # decides what enters the build context

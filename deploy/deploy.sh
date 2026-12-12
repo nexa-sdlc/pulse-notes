@@ -6,7 +6,7 @@
 #
 # Env: PULSE_PROJECT (Compose project, default pulse-testbed), PULSE_PORT (host port, default 5450),
 #      SKIP_SMOKE=1 (deploy only). Never prunes Docker; volumes are kept.
-# Idempotent: the image is tagged pulse-notes:<short sha> and built only when that tag is missing; deploying the same
+# Idempotent: the image is tagged pulse-notes:<full sha> and built only when that tag is missing; deploying the same
 # commit again leaves the running containers as they are. One deploy per project at a time (a lock directory).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,7 +41,7 @@ git -C "$root" worktree add --detach --quiet "$work" "$sha"
 
 # The Compose file is always this clone's (trusted), never the deployed commit's: a merged change cannot alter what
 # Docker runs on the host (mounts, privileges). Only the image is built from the commit (PULSE_BUILD_CONTEXT).
-export APP_COMMIT="$short" PULSE_PORT="$port" PULSE_BUILD_CONTEXT="$work"
+export APP_COMMIT="$sha" PULSE_PORT="$port" PULSE_BUILD_CONTEXT="$work"
 compose=(docker compose -p "$project" -f "$root/deploy/docker-compose.yml")
 image="$("${compose[@]}" config --images | grep -v '^postgres' | head -1)"
 if docker image inspect "$image" >/dev/null 2>&1; then
@@ -52,6 +52,6 @@ fi
 "${compose[@]}" up -d --wait --no-build
 
 if [[ "${SKIP_SMOKE:-}" != "1" ]]; then
-  EXPECT_COMMIT="$short" bash "$root/deploy/smoke.sh" "http://localhost:$port"
+  EXPECT_COMMIT="$sha" bash "$root/deploy/smoke.sh" "http://localhost:$port"
 fi
 echo "deployed $short OK"

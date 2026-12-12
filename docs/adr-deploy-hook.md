@@ -38,7 +38,7 @@ Options considered:
    It exits 0 only on `NEXA-DEPLOY-RESULT ok`.
 3. **Egress:** the deploy step's allow-list holds exactly the hook's `host:port` (`host.docker.internal:5451` on Docker
    Desktop), and only the deploy step gets it.
-4. **`deploy.sh` is idempotent.** The image is tagged `pulse-notes:<short sha>` and built only when missing. Deploying the
+4. **`deploy.sh` is idempotent.** The image is tagged `pulse-notes:<full sha>` and built only when missing. Deploying the
    same SHA again changes nothing. A lock directory allows one deploy per Compose project. The post-deploy smoke checks
    `/health` reports that SHA, then runs the `@smoke` tests.
 
@@ -69,3 +69,28 @@ HOOK_TOKEN_FILE=~/.pulse-deploy-hook.token HOOK_REPO=/path/to/test-bed-clone \
 - Rolling back to a commit from before Postgres still uses the current Compose file. That old app ignores
   `DATABASE_URL` and reads the `pulse-data` volume, which is kept (renamed `notes.json.imported` after the first import,
   so a rollback that far shows an empty list; the notes stay in Postgres).
+- **Rolling back to a commit from before Postgres strands notes.** After the first Postgres start the legacy
+  `notes.json` is renamed `notes.json.imported`. The old app then finds no file and starts an empty one; notes written
+  in that window stay in its new `notes.json`. Rolling forward again never imports them, because the table is not empty.
+  They are stranded, not lost (the file stays in the `pulse-data` volume). Import them by hand if needed.
+
+## Operating the hook
+
+- `HOOK_REPO` must be a **separate host clone** used only by the hook, not a working copy anyone edits.
+- Nobody runs `git pull` in it without reading the `deploy/**` diff first: that clone's `deploy.sh` and Compose file are
+  what runs on the host.
+- Nexa closes the deploy step's egress and opens only the reach origin, through its proxy. `deploy/nexa-deploy.sh` reads
+  the hook address from `NEXA_DEPLOY_REACH` and goes through `NEXA_DEPLOY_PROXY` when it is set.
+- The app is published on `127.0.0.1:<port>` only. A container reaches it, and a hook bound to `127.0.0.1`, through
+  `host.docker.internal` (checked with a throwaway container on Docker Desktop, 2026-12-12).
+
+## Cutover (first Postgres deploy over the old JSON test bed)
+
+Step 0, before anything else: back up the old data volume and check the archive holds `notes.json`.
+
+```sh
+mkdir -p ~/pulse-backups
+docker run --rm -v pulse-testbed_pulse-data:/d:ro -v ~/pulse-backups:/b alpine \
+  tar czf /b/pulse-data-$(date +%F).tgz -C /d .
+tar tzf ~/pulse-backups/pulse-data-$(date +%F).tgz | grep notes.json
+```

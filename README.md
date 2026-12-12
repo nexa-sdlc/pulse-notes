@@ -26,7 +26,7 @@ API: `GET/POST /api/notes`, `PATCH/DELETE /api/notes/:id`, `GET /health` -> `{st
 ## Deploy and smoke
 
 ```sh
-./deploy/deploy.sh                 # builds pulse-notes:<short sha>, starts on http://localhost:5450, runs the smoke
+./deploy/deploy.sh                 # builds pulse-notes:<full sha>, starts on http://localhost:5450, runs the smoke
 ./deploy/deploy.sh --sha <commit>  # deploy or roll back to any commit (rollback.sh <ref> does the same)
 ./deploy/smoke.sh [base-url]       # /health + the @smoke Playwright tests (default http://localhost:5450)
 docker compose -p pulse-testbed -f deploy/docker-compose.yml down   # stop (add -v to remove the data)
