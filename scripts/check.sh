@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The repo's local gate (required status: nexa/check).
+# The repo's local gate (required status: nexa/check): no Docker needed. Full gate with integration + e2e: scripts/check-full.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

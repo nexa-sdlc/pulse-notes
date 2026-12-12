@@ -1,6 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
 
 export interface Note {
   id: string;
@@ -14,71 +12,43 @@ export interface Note {
 export type NoteInput = Pick<Note, 'title' | 'body'>;
 export type NotePatch = Partial<NoteInput & Pick<Note, 'done'>>;
 
-/** Notes persisted as one JSON file; writes are serialised and atomic. */
-export class NoteStore {
-  private readonly file: string;
-  private queue: Promise<unknown> = Promise.resolve();
+/** Where notes live. Production uses `PgNoteStore` (./pg-store.ts); unit tests use `MemoryNoteStore`. */
+export interface NoteStore {
+  /** All notes, oldest first. */
+  list(): Promise<Note[]>;
+  create(input: NoteInput): Promise<Note>;
+  /** The updated note, or undefined when the id is unknown. */
+  update(id: string, patch: NotePatch): Promise<Note | undefined>;
+  /** true when a note was removed. */
+  remove(id: string): Promise<boolean>;
+}
 
-  constructor(private readonly dir: string) {
-    this.file = join(dir, 'notes.json');
+/** An in-memory store with the same behaviour as the Postgres one. For unit tests and local experiments. */
+export class MemoryNoteStore implements NoteStore {
+  private notes: Note[] = [];
+
+  async list(): Promise<Note[]> {
+    return this.notes.map((n) => ({ ...n }));
   }
 
-  private async read(): Promise<Note[]> {
-    try {
-      return JSON.parse(await readFile(this.file, 'utf8')) as Note[];
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw err;
-    }
+  async create(input: NoteInput): Promise<Note> {
+    const now = new Date().toISOString();
+    const note: Note = { id: randomUUID(), ...input, done: false, createdAt: now, updatedAt: now };
+    this.notes.push(note);
+    return { ...note };
   }
 
-  private async write(notes: Note[]): Promise<void> {
-    await mkdir(this.dir, { recursive: true });
-    const tmp = `${this.file}.tmp`;
-    await writeFile(tmp, JSON.stringify(notes, null, 2));
-    await rename(tmp, this.file);
+  async update(id: string, patch: NotePatch): Promise<Note | undefined> {
+    const note = this.notes.find((n) => n.id === id);
+    if (!note) return undefined;
+    Object.assign(note, patch, { updatedAt: new Date().toISOString() });
+    return { ...note };
   }
 
-  /** Run a read-modify-write step after all earlier ones have finished. */
-  private mutate<T>(fn: (notes: Note[]) => T): Promise<T> {
-    const run = this.queue.then(async () => {
-      const notes = await this.read();
-      const result = fn(notes);
-      await this.write(notes);
-      return result;
-    });
-    this.queue = run.catch(() => undefined);
-    return run;
-  }
-
-  list(): Promise<Note[]> {
-    return this.queue.then(() => this.read());
-  }
-
-  create(input: NoteInput): Promise<Note> {
-    return this.mutate((notes) => {
-      const now = new Date().toISOString();
-      const note: Note = { id: randomUUID(), ...input, done: false, createdAt: now, updatedAt: now };
-      notes.push(note);
-      return note;
-    });
-  }
-
-  update(id: string, patch: NotePatch): Promise<Note | undefined> {
-    return this.mutate((notes) => {
-      const note = notes.find((n) => n.id === id);
-      if (!note) return undefined;
-      Object.assign(note, patch, { updatedAt: new Date().toISOString() });
-      return note;
-    });
-  }
-
-  remove(id: string): Promise<boolean> {
-    return this.mutate((notes) => {
-      const i = notes.findIndex((n) => n.id === id);
-      if (i < 0) return false;
-      notes.splice(i, 1);
-      return true;
-    });
+  async remove(id: string): Promise<boolean> {
+    const i = this.notes.findIndex((n) => n.id === id);
+    if (i < 0) return false;
+    this.notes.splice(i, 1);
+    return true;
   }
 }

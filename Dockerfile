@@ -8,17 +8,19 @@ COPY web/package.json web/
 RUN pnpm install --frozen-lockfile
 COPY api api
 COPY web web
+COPY drizzle drizzle
 RUN pnpm -r build
 RUN pnpm --filter @pulse/api deploy --prod /out
 
 FROM node:22-alpine
 ARG APP_COMMIT=dev
-ENV NODE_ENV=production PORT=3000 DATA_DIR=/data APP_COMMIT=${APP_COMMIT} WEB_DIR=/app/web
+ENV NODE_ENV=production PORT=3000 DATA_DIR=/data APP_COMMIT=${APP_COMMIT} WEB_DIR=/app/web MIGRATIONS_DIR=/app/drizzle
 WORKDIR /app
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/package.json ./package.json
 COPY --from=build /app/api/dist ./dist
 COPY --from=build /app/web/dist ./web
+COPY --from=build /app/drizzle ./drizzle
 RUN mkdir /data && chown node:node /data
 USER node
 EXPOSE 3000

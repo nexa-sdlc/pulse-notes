@@ -5,3 +5,6 @@ data
 .env
 deploy
 e2e
+reports
+test-results
+playwright-report

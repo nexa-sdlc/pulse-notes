@@ -1,10 +1,10 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
-import { NoteStore } from './store.js';
+import type { NoteStore } from './store.js';
 
 export interface AppOptions {
-  dataDir: string;
+  store: NoteStore;
   commit?: string;
   version?: string;
   /** Directory with the built web app; served as static files when set. */
@@ -27,7 +27,7 @@ const idSchema = z.object({ id: z.uuid() });
 
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
-  const store = new NoteStore(opts.dataDir);
+  const { store } = opts;
 
   const invalid = (error: z.ZodError) => ({ error: 'invalid_request', issues: error.issues });
   const notFound = { error: 'not_found' };

@@ -1,20 +1,15 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { MemoryNoteStore } from '../src/store.js';
 
 let app: FastifyInstance;
-let dir: string;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'pulse-'));
-  app = await buildApp({ dataDir: dir, commit: 'abc123' });
+  app = await buildApp({ store: new MemoryNoteStore(), commit: 'abc123' });
 });
 afterEach(async () => {
   await app.close();
-  await rm(dir, { recursive: true, force: true });
 });
 
 const create = async (title = 'Write tests') => {
@@ -82,5 +77,33 @@ describe('notes', () => {
     const res = await app.inject('/api/nope');
     expect(res.statusCode).toBe(404);
     expect(res.json()).toEqual({ error: 'not_found' });
+  });
+});
+
+describe('errors', () => {
+  it('hides internal errors behind a JSON 500', async () => {
+    const failing = new MemoryNoteStore();
+    failing.list = () => Promise.reject(new Error('disk on fire'));
+    const broken = await buildApp({ store: failing });
+    const res = await broken.inject('/api/notes');
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error: 'internal_error' });
+    await broken.close();
+  });
+
+  it('rejects a malformed JSON body with 400', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { 'content-type': 'application/json' },
+      payload: '{"title":',
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('defaults version and commit', async () => {
+    const plain = await buildApp({ store: new MemoryNoteStore() });
+    expect((await plain.inject('/health')).json()).toEqual({ status: 'ok', version: '0.1.0', commit: 'dev' });
+    await plain.close();
   });
 });
